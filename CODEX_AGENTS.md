@@ -74,7 +74,7 @@ The app is login-protected, so `/` should return `302 Found` to `/accounts/login
   - Any authenticated user can view `index`, `tournaments`, profile pages.
   - Superusers can manage players and player registration.
   - Users in the `powerUser` group, plus superusers, can view tournament details, create matches/scores, and delete matches.
-- Match scoring: NA is rank 0 and earns zero points. The maximum points for a match is the number of participating (non-NA) players. Tied players receive the same points; subsequent placements skip the tied positions.
+- Match score entry accepts nonnegative points per player through `MultiScoreForm`; existing score rows are updated on resubmission. Zero points represent no points earned for that match.
 - Completion uses the tournament's `points_to_win` value. Saving scores or deleting a match recalculates the winner; a tournament reopens when no player reaches the threshold. Completed tournaments retain a Details link, and power users can use Recheck Winner to repair a previously stale winner without editing match data.
 
 ## Follow-up Candidates
