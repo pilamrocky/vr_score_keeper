@@ -104,6 +104,12 @@
             </div>
           {% endfor %}
         </div>
+        {% if user|has_group:"powerUser" %}
+          <a href="{% url 'tournament_detail' tournament.pk %}" class="button is-info is-outlined mt-3">
+            <span class="icon"><i class="fas fa-list-ul"></i></span>
+            <span>Details</span>
+          </a>
+        {% endif %}
       </div>
     {% endwith %}
   {% empty %}

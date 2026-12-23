@@ -1,6 +1,6 @@
 from django.test import TestCase, Client
 from django.urls import reverse
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Group, User
 from ..models import Tournament, Player, Match, Score
 
 
@@ -70,6 +70,105 @@ class ViewTests(TestCase):
         )
 
         self.assertContains(response, '<td class="has-text-centered">0</td>')
+
+
+class TournamentCompletionTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("scorekeeper")
+        self.user.groups.add(Group.objects.create(name="powerUser"))
+        self.client.force_login(self.user)
+        self.tournament = Tournament.objects.create(name="Final", points_to_win=30)
+        self.players = [Player.objects.create(name=f"Player {i}") for i in range(4)]
+        self.tournament.players.add(*self.players)
+        for points in [4] * 6 + [2]:
+            match = Match.objects.create(tournament=self.tournament)
+            Score.objects.create(match=match, player=self.players[0], score=points)
+        self.detail_url = reverse("tournament_detail", args=[self.tournament.pk])
+        self.add_url = reverse("create_match", args=[self.tournament.pk])
+        self.recheck_url = reverse("recheck_winner", args=[self.tournament.pk])
+
+    def submit_match(self, points):
+        response = self.client.post(
+            self.add_url,
+            {"tournament": self.tournament.pk, "date": "2026-12-22"},
+        )
+        match = self.tournament.matches.latest("pk")
+        self.assertRedirects(
+            response, reverse("create_score", args=[match.pk]),
+            fetch_redirect_response=False,
+        )
+        response = self.client.post(
+            reverse("create_score", args=[match.pk]),
+            {f"score_{player.pk}": score for player, score in zip(self.players, points)},
+        )
+        self.assertRedirects(response, reverse("index"), fetch_redirect_response=False)
+        return match
+
+    def test_delete_winning_match_reopens_and_allows_replacement(self):
+        wrong_match = self.submit_match([4, 3, 2, 1])
+        self.tournament.refresh_from_db()
+        self.assertEqual(self.tournament.winner, self.players[0].name)
+        dashboard = self.client.get(reverse("index"))
+        self.assertEqual(dashboard.context["active_tournaments"], [])
+        self.assertContains(dashboard, self.detail_url)
+        self.assertNotContains(dashboard, self.add_url)
+
+        response = self.client.post(reverse("delete_match", args=[wrong_match.pk]))
+        self.assertRedirects(response, self.detail_url)
+        self.tournament.refresh_from_db()
+        self.assertEqual(self.tournament.winner, "")
+        self.assertContains(self.client.get(self.detail_url), self.add_url)
+        self.assertContains(self.client.get(reverse("index")), self.add_url)
+
+        self.submit_match([3, 4, 2, 1])
+        self.tournament.refresh_from_db()
+        self.assertEqual(self.tournament.winner, "")
+        self.submit_match([4, 3, 2, 1])
+        self.tournament.refresh_from_db()
+        self.assertEqual(self.tournament.winner, self.players[0].name)
+
+    def test_delete_match_keeps_tournament_closed_if_winner_still_qualifies(self):
+        self.submit_match([4, 3, 2, 1])
+        extra_match = self.submit_match([4, 3, 2, 1])
+        self.client.post(reverse("delete_match", args=[extra_match.pk]))
+        self.tournament.refresh_from_db()
+        self.assertEqual(self.tournament.winner, self.players[0].name)
+
+    def test_correcting_saved_scores_reopens_tournament(self):
+        match = self.submit_match([4, 3, 2, 1])
+        response = self.client.post(
+            reverse("create_score", args=[match.pk]),
+            {f"score_{player.pk}": score for player, score in zip(self.players, [3, 4, 2, 1])},
+        )
+        self.assertRedirects(response, reverse("index"), fetch_redirect_response=False)
+        self.tournament.refresh_from_db()
+        self.assertEqual(self.tournament.winner, "")
+        self.assertEqual(match.scores.count(), 4)
+
+    def test_recheck_repairs_existing_stale_winner(self):
+        self.tournament.winner = self.players[0].name
+        self.tournament.save(update_fields=["winner"])
+        self.assertContains(self.client.get(self.detail_url), self.recheck_url)
+        self.assertEqual(self.client.get(self.recheck_url).status_code, 405)
+        self.tournament.refresh_from_db()
+        self.assertEqual(self.tournament.winner, self.players[0].name)
+        self.assertRedirects(self.client.post(self.recheck_url), self.detail_url)
+        self.tournament.refresh_from_db()
+        self.assertEqual(self.tournament.winner, "")
+
+    def test_normal_user_cannot_recheck_winner(self):
+        self.tournament.winner = self.players[0].name
+        self.tournament.save(update_fields=["winner"])
+        self.client.force_login(User.objects.create_user("viewer"))
+        response = self.client.post(self.recheck_url)
+        self.assertEqual(response.status_code, 302)
+        self.tournament.refresh_from_db()
+        self.assertEqual(self.tournament.winner, self.players[0].name)
+
+
+class TournamentThresholdTests(TestCase):
+    def setUp(self):
+        User.objects.create_superuser("superuser", "superuser@test.com", "password")
 
     def test_create_tournament_calculates_points_to_win(self):
         self.client.login(username="superuser", password="password")

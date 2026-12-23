@@ -49,7 +49,7 @@ wsl -d Ubuntu-22.04 -e bash -lc 'cd /home/rocky/repos/vr_score_keeper && git sta
 
 Avoid setting the shell command `workdir` to the `V:\...` path when invoking `wsl.exe`; WSL emits path-translation warnings. Use a neutral Windows working directory such as `C:\` and do the Linux `cd` inside `bash -lc`.
 
-Test status as of the environment setup review: `../env/bin/python manage.py test vr_tournaments` passes 18 tests.
+Run the full `vr_tournaments` test suite after changes. The test runner uses a temporary database, so do not replace or commit the local SQLite database to run tests.
 
 To run the app from a Windows-launched Codex session, start WSL as the long-lived server process. `Start-Process` works reliably with a single argument string:
 
@@ -74,11 +74,11 @@ The app is login-protected, so `/` should return `302 Found` to `/accounts/login
   - Any authenticated user can view `index`, `tournaments`, profile pages.
   - Superusers can manage players and player registration.
   - Users in the `powerUser` group, plus superusers, can view tournament details, create matches/scores, and delete matches.
-- Score/winner rules are currently implicit in code: `index()` marks a tournament winner when a player total reaches at least 30.
+- Match score entry accepts nonnegative points per player through `MultiScoreForm`; existing score rows are updated on resubmission. Zero points represent no points earned for that match.
+- Completion uses the tournament's `points_to_win` value. Saving scores or deleting a match recalculates the winner; a tournament reopens when no player reaches the threshold. Completed tournaments retain a Details link, and power users can use Recheck Winner to repair a previously stale winner without editing match data.
 
 ## Follow-up Candidates
 
-- Fix score resubmission so existing `Score` rows are updated instead of silently keeping old values.
 - Decide whether `powerUser` should be able to create tournaments; the view permits it, but the template only shows the button to superusers.
 - Replace direct `.objects.get()` calls in views with `get_object_or_404()` and validate posted player/tournament relationships.
 - Review production Docker settings before relying on the image: ownership/entrypoint behavior and development Compose settings need attention.

@@ -1,8 +1,9 @@
 import logging
 from itertools import groupby
+from django.db import transaction
 from django.db.models import Sum
 from django.contrib.auth.decorators import login_required, user_passes_test
-from django.shortcuts import render, redirect
+from django.shortcuts import render, redirect, get_object_or_404
 from django.http import HttpResponseNotAllowed, JsonResponse
 from django.contrib import messages
 from .models import Tournament, Player, Match, Score
@@ -40,6 +41,25 @@ def calculate_player_scores(tournament):
         )
         player_scores.append((player, total_score))
     return player_scores
+
+
+def update_tournament_winner(tournament, player_scores=None):
+    """Recalculate completion from the current scores and winning threshold."""
+    if player_scores is None:
+        player_scores = calculate_player_scores(tournament)
+    winner = max(
+        (
+            (player, score)
+            for player, score in player_scores
+            if score >= tournament.points_to_win
+        ),
+        key=lambda item: item[1],
+        default=None,
+    )
+    winner_name = winner[0].name if winner else ""
+    if tournament.winner != winner_name:
+        tournament.winner = winner_name
+        tournament.save(update_fields=["winner"])
 
 
 @login_required
@@ -87,43 +107,18 @@ def index(request):
              and previous tournaments with their respective player scores.
     """
 
-    # Get all active tournaments
-    active_tournaments = Tournament.objects.filter(winner="").order_by("-date")
-    previous_tournaments = Tournament.objects.exclude(winner="").order_by("-date")
-
-    # Calculate scores for active tournaments
     active_tournament_data = []
-    for tournament in active_tournaments:
-        player_scores = calculate_player_scores(tournament)
-
-        # Determine winner logic (if needed)
-        winner = None
-        max_score = 0
-        for player, score in player_scores:
-            if score >= tournament.points_to_win and (winner is None or score > max_score):
-                winner = player
-                max_score = score
-        if winner:
-            tournament.winner = winner.name
-            tournament.save()
-
-        active_tournament_data.append(
-            {
-                "tournament": tournament,
-                "player_scores": player_scores,
-            }
-        )
-
-    # Calculate scores for previous tournaments
     previous_tournament_data = []
-    for tournament in previous_tournaments:
+    for tournament in Tournament.objects.all().order_by("-date"):
         player_scores = calculate_player_scores(tournament)
-        previous_tournament_data.append(
-            {
-                "tournament": tournament,
-                "player_scores": player_scores,
-            }
-        )
+        # Also recognize winners from scores entered outside the match form.
+        if not tournament.winner:
+            update_tournament_winner(tournament, player_scores)
+        data = {"tournament": tournament, "player_scores": player_scores}
+        if tournament.winner:
+            previous_tournament_data.append(data)
+        else:
+            active_tournament_data.append(data)
 
     return render(
         request,
@@ -347,7 +342,9 @@ def create_score(request, match_pk):
     if request.method == "POST":
         form = MultiScoreForm(registered_players, match, request.POST)
         if form.is_valid():
-            scores = form.save()
+            with transaction.atomic():
+                scores = form.save()
+                update_tournament_winner(match.tournament)
             score_details = ", ".join(
                 [f"{score.player.name}: {score.score}" for score in scores]
             )
@@ -417,10 +414,24 @@ def delete_match(request, pk):
             f"User '{request.user.username}' deleted match {match.id} from tournament '{match.tournament.name}'. Scores: {score_details}."
         )
         tournament = match.tournament
-        match.delete()
+        with transaction.atomic():
+            match.delete()
+            update_tournament_winner(tournament)
         return redirect("tournament_detail", pk=tournament.pk)
 
     return HttpResponseNotAllowed(["POST"])
+
+
+@login_required
+@user_passes_test(is_poweruser)
+def recheck_winner(request, pk):
+    """Repair completion status after an earlier score correction."""
+    if request.method != "POST":
+        return HttpResponseNotAllowed(["POST"])
+    tournament = get_object_or_404(Tournament, pk=pk)
+    with transaction.atomic():
+        update_tournament_winner(tournament)
+    return redirect("tournament_detail", pk=tournament.pk)
 
 
 def assetlinks(request):

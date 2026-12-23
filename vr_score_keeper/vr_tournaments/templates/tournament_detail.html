@@ -6,6 +6,10 @@
         <div class="page-title-group">
             <h1 class="title is-2 m-0" style="background: linear-gradient(135deg, #fff 0%, var(--text-muted) 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent;">{{ tournament.name }}</h1>
             <p class="subtitle is-6 mt-1 has-text-grey-light">Date: {{ tournament.date|date:"F d, Y" }}</p>
+            <p class="mb-2">Points to win: {{ tournament.points_to_win }}</p>
+            {% if tournament.winner %}
+                <p class="has-text-warning has-text-weight-bold">Winner: {{ tournament.winner }}</p>
+            {% endif %}
         </div>
         
         <div class="buttons">
@@ -13,6 +17,19 @@
                 <span class="icon"><i class="fas fa-arrow-left"></i></span>
                 <span>Dashboard</span>
             </a>
+            {% if user|has_group:"powerUser" %}
+                {% if tournament.winner %}
+                    <form method="post" action="{% url 'recheck_winner' tournament.pk %}">
+                        {% csrf_token %}
+                        <button type="submit" class="button is-info is-outlined">Recheck Winner</button>
+                    </form>
+                {% else %}
+                    <a href="{% url 'create_match' tournament.pk %}" class="button is-primary is-outlined">
+                        <span class="icon"><i class="fas fa-plus"></i></span>
+                        <span>Add Match</span>
+                    </a>
+                {% endif %}
+            {% endif %}
             {% if user.is_superuser %}
                 <a href="{% url 'tournament_registration' tournament.pk %}" class="button is-primary">
                     <span class="icon"><i class="fas fa-users-cog"></i></span>
@@ -83,7 +100,7 @@
     {% empty %}
         <div class="box has-text-centered py-5 mb-5">
             <p class="has-text-grey-light my-2">No matches played in this tournament yet.</p>
-            {% if user.is_superuser or user|has_group:"powerUser" %}
+            {% if not tournament.winner and user|has_group:"powerUser" %}
                 <a href="{% url 'create_match' tournament.pk %}" class="button is-primary is-outlined mt-3">Add First Match</a>
             {% endif %}
         </div>
