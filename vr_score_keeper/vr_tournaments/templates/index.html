@@ -75,6 +75,9 @@
             </tr>
           </tbody>
         </table>
+        {% if user|has_group:"powerUser" %}
+          <a href="{% url 'tournament_detail' tournament.pk %}" class="button is-info is-outlined">Details</a>
+        {% endif %}
       </div>
     {% endwith %}
   {% endfor %}

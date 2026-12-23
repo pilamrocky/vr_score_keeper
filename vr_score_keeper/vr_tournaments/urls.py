@@ -6,6 +6,7 @@ urlpatterns = [
     path("players/", views.players, name="players"),
     path("tournaments/", views.tournaments, name="tournaments"),
     path("tournament/<pk>/", views.tournament_detail, name="tournament_detail"),
+    path("tournament/<pk>/recheck_winner/", views.recheck_winner, name="recheck_winner"),
     path(
         "tournament/registration/<pk>/",
         views.tournament_registration,

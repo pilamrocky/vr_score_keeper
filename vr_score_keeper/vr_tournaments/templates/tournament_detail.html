@@ -3,6 +3,16 @@
 {% block content %}
     <div class="title">{{ tournament.name }}</div>
     <div class="subtitle">{{ tournament.date }}</div>
+    <p class="mb-3">Points to win: {{ tournament.points_to_win }}</p>
+    {% if tournament.winner %}
+        <p class="subtitle is-6 mb-3">Winner: {{ tournament.winner }}</p>
+        <form method="post" action="{% url 'recheck_winner' tournament.pk %}" class="mb-4">
+            {% csrf_token %}
+            <button type="submit" class="button is-info is-outlined">Recheck Winner</button>
+        </form>
+    {% else %}
+        <a href="{% url 'create_match' tournament.pk %}" class="button is-primary is-outlined mb-4">Add Match</a>
+    {% endif %}
     {% for date, matches_on_date in grouped_matches %}
         <p>
             <span class="is-size-6 has-text-weight-semibold">Date:</span>
